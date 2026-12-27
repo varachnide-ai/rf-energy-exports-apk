@@ -17,8 +17,8 @@ jobs:
 
       - name: Decode and unpack project archive
         run: |
-          if [ -f rf_energy_apk_v1.b64.txt ]; then
-            base64 -d rf_energy_apk_v1.b64.txt > project_archive.zip
+          if [ -f rf_energy_apk_v2.b64.txt ]; then
+            base64 -d rf_energy_apk_v2.b64.txt > project_archive.zip
             unzip -o project_archive.zip
             rm -f project_archive.zip
           fi

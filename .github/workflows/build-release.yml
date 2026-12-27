@@ -99,5 +99,5 @@ jobs:
             release_dist/RfEnergyExports-v1.0.0-release.aab \
             release_dist/SHA256SUMS.txt \
             --title "RF Energy Exports OSINT v1.0.0 (Production Signed APK & AAB)" \
-            --notes "Production signed, R8-minified & resource-shrunk Android APK/AAB with bundled audited SQLite DB (2016-2026*), offscreen headless Chromium scraper, CREA API v2 client, and interactive CLI." \
-            --clobber
+            --notes "Production signed, R8-minified & resource-shrunk Android APK/AAB with bundled audited SQLite DB (2016-2026*), offscreen headless Chromium scraper, CREA API v2 client, and interactive CLI."
+            

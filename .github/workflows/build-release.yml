@@ -1,0 +1,107 @@
+name: Build & Release Production APK
+name: Build & Release Production APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Decode and unpack project archive
+        run: |
+          if [ -f project_archive.b64.txt ]; then
+            base64 -d project_archive.b64.txt > project_archive.zip
+            unzip -o project_archive.zip
+            rm -f project_archive.zip
+          fi
+          ls -la
+
+      - name: Run Python CLI integrity audit on bundled SQLite DB
+        run: |
+          python3 cli/rf_energy_cli.py --db app/src/main/assets/rf_energy_exports_2016_2026.sqlite --audit
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Prepare Release Keystore (Secrets or Ephemeral RSA-4096 PKCS12)
+        env:
+          RELEASE_KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+          RELEASE_STORE_PASS: ${{ secrets.RELEASE_STORE_PASS }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASS: ${{ secrets.RELEASE_KEY_PASS }}
+        run: |
+          KS_PATH="${RUNNER_TEMP}/release.p12"
+          if [ -n "$RELEASE_KEYSTORE_B64" ]; then
+            echo "$RELEASE_KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "RELEASE_KEYSTORE_PATH=$KS_PATH" >> $GITHUB_ENV
+            echo "RELEASE_STORE_PASS=$RELEASE_STORE_PASS" >> $GITHUB_ENV
+            echo "RELEASE_KEY_ALIAS=$RELEASE_KEY_ALIAS" >> $GITHUB_ENV
+            echo "RELEASE_KEY_PASS=$RELEASE_KEY_PASS" >> $GITHUB_ENV
+          else
+            PASS="RfEnergyProd2026!Key"
+            keytool -genkeypair -v \
+              -keystore "$KS_PATH" -storetype PKCS12 \
+              -alias rfenergy -keyalg RSA -keysize 4096 -validity 10000 \
+              -storepass "$PASS" -keypass "$PASS" \
+              -dname "CN=RF Energy OSINT, OU=Analytics, O=OSINT, L=Kyiv, C=UA"
+            echo "RELEASE_KEYSTORE_PATH=$KS_PATH" >> $GITHUB_ENV
+            echo "RELEASE_STORE_PASS=$PASS" >> $GITHUB_ENV
+            echo "RELEASE_KEY_ALIAS=rfenergy" >> $GITHUB_ENV
+            echo "RELEASE_KEY_PASS=$PASS" >> $GITHUB_ENV
+          fi
+          keytool -list -v -keystore "$KS_PATH" -storepass "${RELEASE_STORE_PASS:-RfEnergyProd2026!Key}" | grep -E "SHA256:|Alias name:" || true
+
+      - name: Build Signed R8-Minified Release APK & AAB
+        run: |
+          gradle assembleRelease bundleRelease --no-daemon --stacktrace
+
+      - name: Verify APK Signature (v2+v3) & Compute SHA-256
+        run: |
+          BUILD_TOOLS=$(ls -d ${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools/* | sort -V | tail -n 1)
+          APK_IN="app/build/outputs/apk/release/app-release.apk"
+          AAB_IN="app/build/outputs/bundle/release/app-release.aab"
+          mkdir -p release_dist
+          cp "$APK_IN" release_dist/RfEnergyExports-v1.0.0-release.apk
+          cp "$AAB_IN" release_dist/RfEnergyExports-v1.0.0-release.aab
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs release_dist/RfEnergyExports-v1.0.0-release.apk
+          (cd release_dist && sha256sum RfEnergyExports-v1.0.0-release.apk RfEnergyExports-v1.0.0-release.aab > SHA256SUMS.txt)
+          cat release_dist/SHA256SUMS.txt
+          ls -lh release_dist/
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RfEnergyExports-v1.0.0-release
+          path: release_dist/
+
+      - name: Publish GitHub Release v1.0.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.0.0 \
+            release_dist/RfEnergyExports-v1.0.0-release.apk \
+            release_dist/RfEnergyExports-v1.0.0-release.aab \
+            release_dist/SHA256SUMS.txt \
+            --title "RF Energy Exports OSINT v1.0.0 (Production Signed APK & AAB)" \
+            --notes "Production signed, R8-minified & resource-shrunk Android APK/AAB with bundled audited SQLite DB (2016-2026*), offscreen headless Chromium scraper, CREA API v2 client, and interactive CLI." \
+            --clobber
+on:
+  push:
+    branches: [ main ]name: Build & Release Production APK
